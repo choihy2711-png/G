@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>컴플라이언스 MBTI 검사</title>
+    <!-- Tailwind CSS CDN 로드 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 결과 이미지 저장 라이브러리 (html2canvas) 로드 -->
+    <script src="https://html2canvas.hertzen.com/dist/html2canvas.min.js"></script>
+    <style>
+        /* 커스텀 스타일 */
+        body { font-family: 'Inter', sans-serif; background-color: #f7f7f7; }
+        /* 팝업 배경 */
+        .modal {
+            background-color: rgba(0, 0, 0, 0.6);
+            backdrop-filter: blur(5px);
+            transition: opacity 0.3s ease;
+        }
+        /* 결과 박스 애니메이션 */
+        .result-box {
+            animation: fadeInScale 0.5s ease-out;
+        }
+        @keyframes fadeInScale {
+            from { opacity: 0; transform: scale(0.9); }
+            to { opacity: 1; transform: scale(1); }
+        }
+        /* 사용자 정의 스크롤바 */
+        .scrollable-content::-webkit-scrollbar { width: 6px; }
+        .scrollable-content::-webkit-scrollbar-thumb { background-color: #cbd5e1; border-radius: 3px; }
+        .scrollable-content::-webkit-scrollbar-track { background-color: #f1f5f9; }
+        
+        /* 5점 척도 버튼 시각화 */
+        .radio-label {
+            transition: all 0.2s;
+            @apply px-3 py-2 border rounded-lg text-sm text-gray-700 bg-white hover:bg-indigo-50 hover:border-indigo-400;
+        }
+        input[type="radio"]:checked + .radio-label {
+            @apply bg-indigo-600 text-white border-indigo-600 shadow-md;
+        }
+        input[type="radio"] {
+            position: absolute; /* 라디오 버튼 숨김 */
+            opacity: 0;
+            width: 0;
+            height: 0;
+        }
+    </style>
+</head>
+<body class="min-h-screen p-4 sm:p-8 flex justify-center items-start">
+
+    <div id="app-container" class="w-full max-w-4xl bg-white rounded-xl shadow-2xl p-6 sm:p-10">
+        <header class="text-center mb-8">
+            <h1 class="text-3xl sm:text-4xl font-extrabold text-indigo-700">🏢 컴플라이언스 MBTI 검사</h1>
+            <p class="mt-2 text-gray-500">사내 윤리 기준을 준수하는 당신의 행동 성향을 알아보세요.</p>
+        </header>
+
+        <div id="progress-bar-container" class="mb-6">
+            <div class="h-2 bg-gray-200 rounded-full">
+                <div id="progress-bar" class="h-2 bg-indigo-500 rounded-full transition-all duration-300 ease-out" style="width: 0%;"></div>
+            </div>
+            <p class="text-right text-sm mt-1 text-gray-500"><span id="answered-count">0</span> / 32 문항 완료</p>
+        </div>
+
+        <form id="mbti-form" class="space-y-8 scrollable-content max-h-[60vh] overflow-y-auto pb-4"></form>
+
+        <div class="mt-10 pt-6 border-t border-gray-200">
+            <button id="show-result-btn" disabled class="w-full py-4 bg-gray-400 text-white font-bold text-lg rounded-xl shadow-lg transition-all duration-300 ease-in-out disabled:opacity-70 disabled:cursor-not-allowed">
+                결과 보기
+            </button>
+        </div>
+    </div>
+
+    <!-- 결과 팝업 (Modal) -->
+    <div id="result-modal" class="modal fixed inset-0 flex items-center justify-center p-4 z-50 hidden">
+        <div id="result-content" class="bg-white rounded-2xl w-full max-w-lg shadow-2xl p-6 sm:p-8 result-box">
+            <div class="flex justify-end">
+                <button class="close-btn text-gray-400 hover:text-gray-600 transition-colors text-3xl leading-none">&times;</button>
+            </div>
+            
+            <h2 class="text-center text-3xl font-bold text-indigo-700 mb-6">당신의 컴플라이언스 MBTI</h2>
+            
+            <div class="text-center mb-6">
+                <!-- 유형 이미지 Placeholder -->
+                <div class="result-image-area w-32 h-32 mx-auto mb-4 bg-gray-100 rounded-full flex items-center justify-center text-gray-500 font-semibold text-sm border-4 border-indigo-200">
+                    유형 이미지
+                </div>
+                
+                <h3 id="result-type" class="text-5xl font-extrabold text-red-600 mb-2">????</h3>
+                <p id="result-nickname" class="text-xl font-semibold text-gray-700"></p>
+            </div>
+            
+            <div id="result-description" class="p-4 bg-indigo-50 border-l-4 border-indigo-500 rounded-lg text-gray-700 text-base leading-relaxed">
+                <!-- 결과 상세 설명이 들어갈 위치 -->
+            </div>
+            
+            <div class="mt-8 space-y-3">
+                <button id="save-image-btn" class="w-full py-3 bg-indigo-600 text-white font-semibold rounded-xl hover:bg-indigo-700 transition-colors shadow-md">
+                    결과 이미지로 저장 (PNG)
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            // 사용자 제공 데이터를 바탕으로 문항 및 결과 정의
+            const QUESTIONS_DATA = [
+                // E (외향) 문항
+                { id: 1, text: "업무 시 다양한 사람들과 이야기할 때 에너지가 생긴다.", type: 'E' },
+                { id: 2, text: "협력사·고객과 처음 만나도 자연스럽게 대화를 이끌 수 있다.", type: 'E' },
+                { id: 3, text: "현장/외부 미팅이 많은 업무를 선호한다.", type: 'E' },
+                { id: 4, text: "함께 회의하며 아이디어를 나눌 때 성과가 더 잘 나는 편이다.", type: 'E' },
+                // I (내향) 문항
+                { id: 5, text: "일정을 최소한으로 공유하고 필요한 경우에만 소통하는 편이다.", type: 'I' },
+                { id: 6, text: "새로운 사람과 네트워킹하는 것보다 익숙한 사람과의 협업을 선호한다.", type: 'I' },
+                { id: 7, text: "이메일, 문서 등 비대면 커뮤니케이션이 더 편하다.", type: 'I' },
+                { id: 8, text: "혼자 정리하거나 자료를 분석하는 시간이 꼭 필요하다.", type: 'I' },
+                // S (감각형) 문항 - 문항 내용이 N(직관형)과 뒤바뀌어 있는 것을 컴플라이언스 MBTI의 특성으로 보고 배열 순서를 맞춤 (S 지표를 측정하는 문항)
+                { id: 9, text: "업무에서 사실·데이터·규정 같은 구체적 정보에 집중한다.", type: 'S' },
+                { id: 10, text: "새로운 방식보다 검증된 절차를 선호한다.", type: 'S' },
+                { id: 11, text: "문서·서류의 세부 내용을 꼼꼼히 확인하는 편이다.", type: 'S' },
+                { id: 12, text: "업무 실행 전 체크리스트를 통해 준비하는 편이다.", type: 'S' },
+                // N (직관형) 문항 - 문항 내용이 S(감각형)과 뒤바뀌어 있는 것을 컴플라이언스 MBTI의 특성으로 보고 배열 순서를 맞춤 (N 지표를 측정하는 문항)
+                { id: 13, text: "업무에서 새로운 방식, 새로운 시도를 자주 제안한다.", type: 'N' },
+                { id: 14, text: "규정·절차보다 전체 방향성과 목적을 먼저 본다.", type: 'N' },
+                { id: 15, text: "아이디어 회의에서 창의적인 방안을 쉽게 떠올린다.", type: 'N' },
+                { id: 16, text: "세부 규정보단 큰 흐름과 변화 트렌드에 관심이 많다.", type: 'N' },
+                // T (사고형) 문항
+                { id: 17, text: "업무 판단 시 감정보다 사실·논리를 먼저 고려한다.", type: 'T' },
+                { id: 18, text: "협력사·고객과의 논의에서도 객관적 기준·규정 중심으로 판단한다.", type: 'T' },
+                { id: 19, text: "결정 과정에서 개인적 호불호보다 회사 기준을 우선 적용한다.", type: 'T' },
+                { id: 20, text: "업무 관련 갈등 상황에서도 감정에 휘둘리지 않고 대안을 제시한다.", type: 'T' },
+                // F (감정형) 문항
+                { id: 21, text: "상대와의 관계를 고려해 부드럽게 협의하려는 편이다.", type: 'F' },
+                { id: 22, text: "협력사 요청을 거절하기 어려워 고민하는 편이다.", type: 'F' },
+                { id: 23, text: "갈등 발생 시 분위기·감정을 먼저 살핀다.", type: 'F' },
+                { id: 24, text: "구성원들이 만족할 수 있도록 조율하는 데 강점이 있다.", type: 'F' },
+                // J (판단형) 문항
+                { id: 25, text: "계획을 세우고 일정대로 실행하는 것을 선호한다.", type: 'J' },
+                { id: 26, text: "마감일보다 여유 있게 일을 끝내는 편이다.", type: 'J' },
+                { id: 27, text: "업무 흐름이 예측 가능하면 안정감을 느낀다.", type: 'J' },
+                { id: 28, text: "규정·절차가 명확한 것을 좋아한다.", type: 'J' },
+                // P (인식형) 문항
+                { id: 29, text: "상황에 따라 계획을 유동적으로 바꾸기도 한다.", type: 'P' },
+                { id: 30, text: "갑작스러운 업무 요청에도 비교적 유연하게 대응한다.", type: 'P' },
+                { id: 31, text: "여러 일을 동시에 진행하면서 틈틈이 처리하는 편이다.", type: 'P' },
+                { id: 32, text: "새로운 기회가 생기면 일정 계획을 재조정하는 편이다.", type: 'P' },
+            ];
+
+            const RESULTS_DATA = {
+                'ENFP': { nickname: '자유로운 영혼', description: '열정적이고 관계 중심적인 당신은 주변과 빠르게 친밀해지는 장점이 있습니다.\n다만, 외부인과의 잦은 만남으로 경쟁사 직원과의 접촉에서 불필요한 정보교환이 생길 수 있어 주의가 필요합니다.' },
+                'ENTP': { nickname: '도전적 발명가', description: '새로운 방식을 시도하고 토론을 즐기다 보니 규정의 예외나 빈틈을 탐구하는 경향이 있을 수 있습니다.\n예외적인 사항을 자의적으로 해석, 판단하지 않도록 유의해주세요!' },
+                'ESFP': { nickname: '에너지 넘치는 실행가', description: '뛰어난 공감능력과 융통성을 가진 당신은 반드시 지켜야 할 기준과 절차를 누락할 수 있습니다.\n회사 비밀정보가 외부에 유출되지 않도록 보안에 신경써주세요!' },
+                'ESTP': { nickname: '현실적 문제 해결가', description: '현재를 중시하고 빠른 판단과 행동력으로 의사결정이 신속합니다.\n하지만, 법령상 의무 또는 사내기준 등을 준수하지 않는 의사결정이 이루어지지 않도록 유의하세요!' },
+                'INFP': { nickname: '이상을 좇는 중재자', description: '타인의 감정을 잘 이해하고 배려하는 장점이 있지만, 부탁을 거절하지 못해 원칙을 양보하는 상황이 생길 수 있습니다.\n거래상대방이 부당한 조건을 요구하는 경우 회사의 이행가능성을 고려하여 대응해주세요!' },
+                'INFJ': { nickname: '깊이 있는 조언자', description: '깊은 신뢰를 바탕으로 소통하는 것을 좋아하며, 맡은 업무를 꼼꼼하고 완벽하게 처리하는 능력이 뛰어납니다.\n하지만, 신속한 보고 또는 의사결정이 필요한 경우 지연되는 경우가 발생할 수 있으니 리스크 발생시 신속 보고 원칙을 준수해주세요.' },
+                'ISTP': { nickname: '실용적 해결사', description: '맡은 업무를 묵묵히 효율적으로 잘 해내는 편입니다.\n다만, 내부보고절차 없이 회사의 의사결정과 다른 내용으로 진행하지 않도록 유의바랍니다.' },
+                'ISFP': { nickname: '온화한 실천가', description: '차분하지만 유연한 선택을 할 줄 아는 장점을 가지고 있습니다.\n다만, 중요한 계약내용이 변경되는 경우에는 임의로 변경하지 않고 리스크 검토를 거친 후 진행해주세요!' },
+                'INTJ': { nickname: '독립적 전략가', description: '합리적이고 논리적인 판단을 통해 효율적인 전략을 수립하는 능력이 뛰어납니다.\n다만, 효율성만을 중요시하다보면 기준과 절차를 간과할 수 있으니 유의해주세요!' },
+                'INTP': { nickname: '논리적 분석가', description: '분석하는 능력이 탁월하여 합리적인 사고와 놀라운 아이디어를 산출하는 능력이 있습니다.\n하지만, 가끔 관리규정을 간과하는 경향이 있으니 계약문서 등 중요문서를 보관 및 관리하는 부분도 신경써주세요!' },
+                'ENTJ': { nickname: '목표지향 전략가', description: '성과 중심적인 당신은 빠른 결정을 위해 절차를 ‘최적화’하고 싶을 수 있습니다.\n특히 법무 검토의견 등을 생략하지 않고 발생할 수 있는 리스크를 반드시 확인해주세요.' },
+                'ESTJ': { nickname: '체계적 관리자', description: '규칙, 규정 등을 중요시 하고, 주어진 목표를 달성하고자 최선의 노력을 합니다.\n하지만, 과도한 목표달성에 집착하여 기준과 원칙 준수를 간과하지 않도록 유의해주세요!' },
+                'ESFJ': { nickname: '친절한 협력사', description: '상대방을 성심껏 도와주려는 아주 용기있고 친절한 성격의 소유자 입니다.\n다만, 무조건적인 수용보다는 회사가 이행할 수 있는지를 고려해 주세요!' },
+                'ENFJ': { nickname: '조화로운 리더', description: '갈등을 줄이고 모두가 잘 지낼 수 있게 조정하는 능력이 뛰어납니다.\n하지만 업체선정업무 또는 점검/평가 시 공정성이 결여된 판단을 할 수 있으니 유의바랍니다.' },
+                'ISFJ': { nickname: '성실한 지원가', description: '성실하고 착한 성격의 소유자이지만, 상대방과의 관계유지를 위해 관행을 따르는 경향이 있습니다.\n경쟁사로부터 가격정보 요구 등 부당한 요구를 수용하지 않도록 유의해주세요!' },
+                'ISTJ': { nickname: '원칙주의자', description: '기준 및 규정 준수를 중요시하기 때문에, 컴플라이언스 리스크에 노출될 우려가 매우 적습니다.\n법령 개정 내용과 최신 기준을 주기적으로 확인해 주세요!' },
+            };
+
+            const form = document.getElementById('mbti-form');
+            const showResultBtn = document.getElementById('show-result-btn');
+            const modal = document.getElementById('result-modal');
+            const closeBtn = document.querySelector('.close-btn');
+            const resultTypeElement = document.getElementById('result-type');
+            const resultNicknameElement = document.getElementById('result-nickname');
+            const resultDescriptionElement = document.getElementById('result-description');
+            const saveImageBtn = document.getElementById('save-image-btn');
+            const resultContent = document.getElementById('result-content');
+            const answeredCountElement = document.getElementById('answered-count');
+            const progressBarElement = document.getElementById('progress-bar');
+            const totalQuestions = QUESTIONS_DATA.length;
+            
+            // 5점 척도 보기에 대한 텍스트
+            const optionTexts = ['전혀 아니다', '아니다', '보통이다', '그렇다', '매우 그렇다'];
+
+
+            // --- 1. 문항 생성 함수 ---
+            function generateQuestions() {
+                form.innerHTML = '';
+                QUESTIONS_DATA.forEach((q, index) => {
+                    const questionGroup = document.createElement('div');
+                    questionGroup.className = 'question-group bg-white p-5 rounded-xl shadow-lg border border-gray-100 transition duration-150 hover:shadow-xl';
+                    
+                    // 문항 텍스트
+                    questionGroup.innerHTML = `
+                        <p class="text-lg font-semibold text-gray-800 mb-4">${index + 1}. ${q.text}</p>
+                        <div class="options flex flex-wrap justify-between gap-2 sm:gap-4">
+                            ${[1, 2, 3, 4, 5].map(i => `
+                                <input type="radio" id="q${q.id}-${i}" name="q${q.id}" value="${i}" data-type="${q.type}" required> 
+                                <label for="q${q.id}-${i}" class="radio-label flex-1 text-center min-w-[70px] ${i === 1 ? 'border-red-300' : (i === 5 ? 'border-green-300' : '')}">
+                                    ${i}
+                                    <span class="block text-xs font-normal text-gray-500 mt-1">${optionTexts[i - 1]}</span>
+                                </label>
+                            `).join('')}
+                        </div>
+                    `;
+                    form.appendChild(questionGroup);
+                });
+
+                // 라디오 버튼 변경 이벤트 리스너 추가
+                const radioButtons = form.querySelectorAll('input[type="radio"]');
+                radioButtons.forEach(radio => {
+                    radio.addEventListener('change', updateCompletionStatus);
+                });
+            }
+
+            // --- 2. 완료 상태 및 프로그레스 바 업데이트 함수 ---
+            function updateCompletionStatus() {
+                const answeredQuestions = new Set();
+                form.querySelectorAll('input[type="radio"]:checked').forEach(radio => {
+                    answeredQuestions.add(radio.name);
+                });
+
+                const count = answeredQuestions.size;
+                const percentage = (count / totalQuestions) * 100;
+
+                answeredCountElement.textContent = count;
+                progressBarElement.style.width = `${percentage}%`;
+
+                if (count === totalQuestions) {
+                    showResultBtn.disabled = false;
+                    showResultBtn.classList.remove('bg-gray-400', 'hover:bg-gray-500');
+                    showResultBtn.classList.add('bg-indigo-600', 'hover:bg-indigo-700');
+                } else {
+                    showResultBtn.disabled = true;
+                    showResultBtn.classList.remove('bg-indigo-600', 'hover:bg-indigo-700');
+                    showResultBtn.classList.add('bg-gray-400');
+                }
+            }
+
+
+            // --- 3. 결과 계산 함수 ---
+            function calculateResult() {
+                // 총점 초기화
+                const scores = { E: 0, I: 0, S: 0, N: 0, T: 0, F: 0, J: 0, P: 0 };
+                const radioButtons = form.querySelectorAll('input[type="radio"]:checked');
+
+                radioButtons.forEach(radio => {
+                    const score = parseInt(radio.value);
+                    const type = radio.dataset.type; // 해당 문항이 측정하는 성향 (예: 'E')
+                    
+                    // 5점 척도 기준: 응답 점수 그대로 해당 성향 점수에 더함
+                    if (scores.hasOwnProperty(type)) {
+                        scores[type] += score;
+                    }
+                });
+
+                let mbti = '';
+                
+                // E 총점 vs I 총점
+                mbti += (scores.E >= scores.I) ? 'E' : 'I';
+                
+                // S 총점 vs N 총점
+                mbti += (scores.S >= scores.N) ? 'S' : 'N';
+                
+                // T 총점 vs F 총점
+                mbti += (scores.T >= scores.F) ? 'T' : 'F';
+                
+                // J 총점 vs P 총점
+                mbti += (scores.J >= scores.P) ? 'J' : 'P';
+                
+                return mbti;
+            }
+
+
+            // --- 4. 결과 보기 버튼 이벤트 ---
+            showResultBtn.onclick = function() {
+                const mbtiType = calculateResult();
+                const result = RESULTS_DATA[mbtiType] || { nickname: '미정', description: '결과를 찾을 수 없습니다.' };
+
+                // 결과 팝업 내용 업데이트
+                resultTypeElement.textContent = mbtiType;
+                resultNicknameElement.textContent = `${result.nickname}`;
+
+                // 줄바꿈 문자(\n)를 HTML <br> 태그로 변환하여 출력
+                resultDescriptionElement.innerHTML = result.description.replace(/\n/g, '<br>');
+
+                modal.classList.remove('hidden');
+                document.body.style.overflow = 'hidden'; // 스크롤 방지
+            }
+
+            // --- 5. 결과 이미지 저장 버튼 이벤트 ---
+            saveImageBtn.onclick = function() {
+                // 저장 버튼과 닫기 버튼을 숨기고 캡처
+                saveImageBtn.classList.add('hidden');
+                closeBtn.classList.add('hidden');
+
+                // 결과 콘텐츠만 캡처 (html2canvas 사용)
+                html2canvas(resultContent, { 
+                    scale: 3, // 고해상도 이미지 생성을 위해 스케일 증가
+                    useCORS: true, // 외부 이미지 로딩 시 필요 (현재는 사용 안 함)
+                    backgroundColor: '#ffffff' // 배경색 명확하게 지정
+                }).then(canvas => {
+                    // 다운로드 링크 생성
+                    const link = document.createElement('a');
+                    link.download = `Compliance_MBTI_${resultTypeElement.textContent}.png`;
+                    link.href = canvas.toDataURL('image/png');
+                    link.click();
+                    
+                    // 버튼 다시 표시
+                    saveImageBtn.classList.remove('hidden');
+                    closeBtn.classList.remove('hidden');
+                });
+            }
+
+
+            // --- 6. 팝업 닫기 이벤트 ---
+            const closeModal = function() {
+                modal.classList.add('hidden');
+                document.body.style.overflow = ''; // 스크롤 허용
+            }
+
+            closeBtn.onclick = closeModal;
+
+            window.onclick = function(event) {
+                if (event.target === modal) {
+                    closeModal();
+                }
+            }
+
+            // 초기 문항 생성
+            generateQuestions();
+            updateCompletionStatus(); // 초기 상태 업데이트
+        });
+    </script>
+</body>
+</html>
